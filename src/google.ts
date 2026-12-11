@@ -65,3 +65,16 @@ export async function readSheet(sa: ServiceAccount, sheetId: string, tab: string
   const { values } = (await res.json()) as { values?: string[][] }
   return values ?? []
 }
+
+/**
+ * Every row of one tab as the sheet holds it: numbers as numbers, ticked boxes as true, and dates as serial
+ * numbers (days since 30 Dec 1899), so a date reads the same whatever format the sheet shows it in.
+ */
+export async function readSheetValues(sa: ServiceAccount, sheetId: string, tab: string): Promise<unknown[][]> {
+  const token = await accessToken(sa)
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values/${encodeURIComponent(`'${tab}'`)}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`
+  const res = await fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+  if (!res.ok) throw new Error(`Sheets ${res.status}: ${(await res.text()).slice(0, 200)}`)
+  const { values } = (await res.json()) as { values?: unknown[][] }
+  return values ?? []
+}
