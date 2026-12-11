@@ -1,10 +1,12 @@
 // The website's Worker: serves the embed script, the public instructor list, and a preview page.
 // A cron re-reads the instructor sheet every 5 minutes and keeps the client-safe list in KV.
 
-import { SCHEDULE_JS, WIDGET_JS } from './generated/widget'
+import { BANNER_JS, PRICING_JS, SCHEDULE_JS, WIDGET_JS } from './generated/widget'
 import { keepSchedule, servedSchedule, withOrigin } from './schedule-cache'
 import { arketaBookingUrl, arketaSessions, buildInstructors, candidateEmails, photoNames, forLocation, photoLinks, LOCATIONS, offeredSpecialties, type Location, type SheetResult } from './instructors'
-import { parseServiceAccount, readSheet } from './google'
+import { parseServiceAccount, readSheet, readSheetValues } from './google'
+import { bannerFor, isPriceSet, nyToday, parseContent, pricesFor, type Content } from './content'
+import { DEFAULT_CONTENT } from './content-defaults'
 import { cardIssues, fetchServiceHosts, findMismatches, offeredTypes, type HostNames, type ServiceHosts } from './arketa'
 import { EMPTY_STATE, nextAlerts, sendEmail, type AlertState } from './alerts'
 import { syncPhotos, type PhotoCounts } from './photos'
@@ -25,6 +27,8 @@ export interface Env {
   RESEND_API_KEY?: string
   /** Who gets those emails (secret, comma-separated), so addresses stay out of this public repo. */
   ALERT_EMAIL?: string
+  /** The owners' prices and banner sheet (src/content.ts), shared with the same service account as Viewer. */
+  CONTENT_SHEET_ID?: string
   /** Cloudflare Images, to shrink the class schedule's instructor photos (wrangler.jsonc "images"). */
   IMAGES?: ImagesBinding
 }
@@ -126,6 +130,35 @@ export async function refresh(env: Env): Promise<void> {
   }
 }
 
+interface StoredContent extends Content {
+  readAt: string
+}
+
+/** Reads the prices and banner sheet into KV, writing only when something changed. A failure keeps the last copy. */
+export async function refreshContent(env: Env): Promise<void> {
+  if (!env.CONTENT_SHEET_ID) return
+  try {
+    const sa = parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT)
+    if (!sa) throw new Error('GOOGLE_SERVICE_ACCOUNT is missing or not a service account key')
+    const [prices, banner] = await Promise.all([readSheetValues(sa, env.CONTENT_SHEET_ID, 'Prices'), readSheetValues(sa, env.CONTENT_SHEET_ID, 'Banner')])
+    const content = parseContent(prices, banner)
+    // A sheet that reads as empty is more likely a mistake than a wish for no prices: keep what's showing.
+    if (!content.prices.length) throw new Error('the Prices tab has no prices')
+    const previous = await env.DATA.get<StoredContent>('content', 'json')
+    const same = previous && JSON.stringify({ ...previous, readAt: '' }) === JSON.stringify({ ...content, readAt: '' })
+    if (!same) await env.DATA.put('content', JSON.stringify({ ...content, readAt: new Date().toISOString() } satisfies StoredContent))
+    if ((await env.DATA.get('content:error')) !== null) await env.DATA.delete('content:error')
+  } catch (e) {
+    console.error('content', String(e))
+    await env.DATA.put('content:error', JSON.stringify({ error: String(e), at: new Date().toISOString() }))
+  }
+}
+
+/** The sheet's last good copy, or what the site showed when this was built. */
+async function currentContent(env: Env): Promise<Content> {
+  return (await env.DATA.get<StoredContent>('content', 'json')) ?? DEFAULT_CONTENT
+}
+
 /** Emails staff about disagreements between the sheet and Arketa (src/alerts.ts). Never fails the run. */
 async function alertStaff(env: Env, mismatches: ReturnType<typeof findMismatches>, readFailed: boolean, photosRead: boolean) {
   try {
@@ -153,6 +186,23 @@ export default {
       return new Response(WIDGET_JS, {
         headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' },
       })
+    }
+
+    // Prices and the banner from the owners' sheet (src/content.ts). A minute's cache, so a sale starts within
+    // a minute of midnight on its first day.
+    if (url.pathname === '/pricing.js' || url.pathname === '/banner.js') {
+      return new Response(url.pathname === '/pricing.js' ? PRICING_JS : BANNER_JS, {
+        headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' },
+      })
+    }
+    if (url.pathname === '/api/prices') {
+      const set = url.searchParams.get('set')
+      if (!isPriceSet(set)) return json({ error: 'unknown set' })
+      return json({ groups: pricesFor(await currentContent(env), set, nyToday()) })
+    }
+    if (url.pathname === '/api/banner') {
+      const link = url.searchParams.get('link')
+      return json(bannerFor(await currentContent(env), link === 'park-slope' || link === 'uws' ? link : null, nyToday()))
     }
 
     // The group class schedule. Served at once from the last read (edge cache, else KV) and re-read from
@@ -243,6 +293,12 @@ export default {
           lastErrorAt: status?.lastErrorAt ?? null,
           lastRun: status?.lastRun ?? null,
           // When each studio's open times were last read for the card order (times themselves aren't shown).
+          // The prices and banner sheet: when it was last read, rows it couldn't use, and the last failure.
+          content: {
+            readAt: (await env.DATA.get<StoredContent>('content', 'json'))?.readAt ?? null,
+            warnings: (await env.DATA.get<StoredContent>('content', 'json'))?.warnings ?? [],
+            error: await env.DATA.get('content:error', 'json'),
+          },
           availabilityReadAt: Object.fromEntries(Object.entries((await env.DATA.get<StoredSoonest>('arketaSoonest', 'json')) ?? {}).map(([l, v]) => [l, v?.readAt ?? null])),
         },
         0,
@@ -261,6 +317,7 @@ export default {
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(refresh(env))
+    ctx.waitUntil(refreshContent(env))
     // A fresh copy of each schedule in KV every 15 minutes, so a visitor never waits on Arketa.
     if (new Date(_event.scheduledTime).getUTCMinutes() % 15 < 5) ctx.waitUntil(keepSchedule(env))
   },

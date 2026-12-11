@@ -4,7 +4,10 @@
   "name": "craft-website",
   "main": "src/worker.ts",
   "compatibility_date": "2025-10-01",
-  "vars": { "SHEET_TAB": "Form Responses 1" },
+  // CONTENT_SHEET_ID: the owners' "Craft website: prices and banner" sheet (src/content.ts). Only the website's
+  // service account can open it, so its id alone gives nobody access (unlike SHEET_ID, kept secret since
+  // the responses sheet holds instructors' private answers).
+  "vars": { "SHEET_TAB": "Form Responses 1", "CONTENT_SHEET_ID": "1aLC_c7jc45fUrHOXJk7yu6DA-f9ejXFvp3URIlB2qGs" },
   // Create with: npx wrangler@4 kv namespace create DATA, then paste its id here.
   "kv_namespaces": [{ "binding": "DATA", "id": "REPLACE_WITH_KV_ID" }],
   // assets/placeholder.jpg is bundled into the Worker as bytes.
