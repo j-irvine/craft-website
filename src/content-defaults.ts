@@ -34,9 +34,7 @@ const PRICES = [
   ["Sound Bath", "Sound Bath", "", "$50/event", "", "", "", "", "", "", "", "", "", false],
 ]
 
-const BANNER = [
-  ["Message", "Park Slope link", "UWS link", "Starts", "Ends", "Hide"],
-  ["New to Craft Pilates? Try 3 reformer classes for $75", "https://app.arketa.co/craftpilates/pricing/checkout/1dGVLpw1NeAd1a45qKeQ", "https://app.arketa.co/craftpilates/pricing/checkout/z8C2Jil0gx6TCpqQA4zq", "", "", false],
-]
+// The top bar was off on 11 Dec (it last said "Try our new app!" in November).
+const BANNER = [["Message", "Link", "Starts", "Ends", "Hide"]]
 
 export const DEFAULT_CONTENT = parseContent(PRICES, BANNER)

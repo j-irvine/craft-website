@@ -50,22 +50,31 @@ describe('pricesFor', () => {
 })
 
 describe('bannerFor', () => {
-  const B = ['Message', 'Park Slope link', 'UWS link', 'Starts', 'Ends', 'Hide']
+  const B = ['Message', 'Link', 'Starts', 'Ends', 'Hide']
   const c = parseContent([], [
     B,
-    ['Everyday', 'https://ps', 'https://uws', '', '', false],
-    ['Holiday sale', 'https://ps-sale', '', '12/20/2026', '12/24/2026', false],
-    ['Last-day flash', '', '', '12/24/2026', '12/24/2026', false],
-    ['Hidden', '', '', '', '', true],
+    ['Everyday', 'https://craftpilates.com/app', '', '', false],
+    ['Holiday sale', 'https://sale', '12/20/2026', '12/24/2026', false],
+    ['Last-day flash', '', '12/24/2026', '12/24/2026', false],
+    ['Hidden', '', '', '', true],
   ])
   it('shows the everyday message, a dated one on its days, the latest start winning', () => {
-    expect(bannerFor(c, 'park-slope', '2026-12-19')).toEqual({ message: 'Everyday', link: 'https://ps' })
-    expect(bannerFor(c, 'park-slope', '2026-12-20')).toEqual({ message: 'Holiday sale', link: 'https://ps-sale' })
-    expect(bannerFor(c, null, '2026-12-24')).toEqual({ message: 'Last-day flash', link: '' })
-    expect(bannerFor(c, 'uws', '2026-12-21')?.link).toBe('')
+    expect(bannerFor(c, '2026-12-19')).toEqual({ message: 'Everyday', link: 'https://craftpilates.com/app' })
+    expect(bannerFor(c, '2026-12-20')).toEqual({ message: 'Holiday sale', link: 'https://sale' })
+    expect(bannerFor(c, '2026-12-24')).toEqual({ message: 'Last-day flash', link: '' })
   })
   it('is empty when nothing is running', () => {
-    expect(bannerFor(parseContent([], [B]), null, '2026-12-11')).toBeNull()
+    expect(bannerFor(parseContent([], [B]), '2026-12-11')).toBeNull()
+    expect(bannerFor(parseContent([], [B, ['Only Saturday', '', '12/20/2026', '12/20/2026', false]]), '2026-12-21')).toBeNull()
+  })
+})
+
+describe('blank rows', () => {
+  it('skips blank rows whose Hide box reads FALSE', () => {
+    const P = ['Website section', 'Group heading', 'Title', 'Line 1', 'Hide']
+    const c = parseContent([P, ['Sound Bath', '', 'Sound Bath', '$50', false], ['', '', '', '', false], [null, '', '', '', 'FALSE']], [])
+    expect(c.warnings).toEqual([])
+    expect(c.prices).toHaveLength(1)
   })
 })
 
