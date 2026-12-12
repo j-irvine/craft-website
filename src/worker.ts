@@ -190,9 +190,16 @@ export default {
 
     // Prices and the banner from the owners' sheet (src/content.ts). A minute's cache, so a sale starts within
     // a minute of midnight on its first day.
-    if (url.pathname === '/pricing.js' || url.pathname === '/banner.js') {
-      return new Response(url.pathname === '/pricing.js' ? PRICING_JS : BANNER_JS, {
+    if (url.pathname === '/pricing.js') {
+      return new Response(PRICING_JS, {
         headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' },
+      })
+    }
+    // The top bar's script carries today's message, so the bar is there (or not) without a second request.
+    if (url.pathname === '/banner.js') {
+      const banner = bannerFor(await currentContent(env), nyToday())
+      return new Response(`self.__craftBanner=${JSON.stringify(banner).replace(/</g, '\\u003c')};\n${BANNER_JS}`, {
+        headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=60', 'access-control-allow-origin': '*' },
       })
     }
     if (url.pathname === '/api/prices') {
@@ -201,8 +208,7 @@ export default {
       return json({ groups: pricesFor(await currentContent(env), set, nyToday()) })
     }
     if (url.pathname === '/api/banner') {
-      const link = url.searchParams.get('link')
-      return json(bannerFor(await currentContent(env), link === 'park-slope' || link === 'uws' ? link : null, nyToday()))
+      return json(bannerFor(await currentContent(env), nyToday()))
     }
 
     // The group class schedule. Served at once from the last read (edge cache, else KV) and re-read from

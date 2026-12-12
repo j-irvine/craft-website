@@ -1,12 +1,13 @@
 // Prices and the banner, from the owners' "Craft website: prices and banner" sheet (11 Dec 2026: "so we can
 // easily update other parts of our website, especially our prices, which could be updated for a sale, and the
-// announcement banner"). They replace Showit's static pricing canvases and the banner strip, which the owners
-// could only change by editing each canvas. The cron reads the sheet every 5 minutes into KV; which sale or
+// announcement banner"). They replace Showit's static pricing canvases, which the owners could only change by
+// editing each canvas, and the announcement bar at the very top of the page (above the header), which the
+// owners switched on and off by hand. The cron reads the sheet every 5 minutes into KV; which sale or
 // banner is running is decided when a page asks, so one starts at midnight New York time on its first day.
 //
 // Prices tab, one row per price in the order shown: Website section, Group heading, Title, Line 1, Line 2,
 // Button, Button link, Sale line 1, Sale line 2, Sale link, Sale starts, Sale ends, Note under the group, Hide.
-// Banner tab: Message, Park Slope link, UWS link, Starts, Ends, Hide.
+// Banner tab (the top announcement bar): Message, Link, Starts, Ends, Hide.
 // Headers are matched by their text, so columns can move. Put *stars* around words for italics.
 
 export const PRICE_SETS = {
@@ -18,8 +19,6 @@ export const PRICE_SETS = {
 } as const
 export type PriceSet = keyof typeof PRICE_SETS
 export const isPriceSet = (s: string | null): s is PriceSet => s !== null && s in PRICE_SETS
-
-export type BannerLink = 'park-slope' | 'uws'
 
 interface Sale {
   lines: [string, string]
@@ -41,7 +40,7 @@ export interface PriceRow {
 
 export interface BannerRow {
   message: string
-  links: Record<BannerLink, string>
+  link: string
   starts: string | null
   ends: string | null
 }
@@ -105,7 +104,8 @@ export function parseContent(priceRows: unknown[][], bannerRows: unknown[][]): C
     if (col('website section') < 0) warnings.push('Prices: no "Website section" column')
     priceRows.slice(1).forEach((row, i) => {
       const rowNo = i + 2
-      if (!row.some((c) => text(c))) return
+      // A blank row (its Hide checkbox reads FALSE, so look past that) or a hidden one.
+      if (!row.some((c, j) => j !== col('hide') && typeof c !== 'boolean' && text(c))) return
       if (ticked(at(row, 'hide'))) return
       const set = SET_BY_LABEL.get(get(row, 'website section').toLowerCase())
       if (!set) {
@@ -138,7 +138,7 @@ export function parseContent(priceRows: unknown[][], bannerRows: unknown[][]): C
       if (!message || ticked(at(row, 'hide'))) return
       banner.push({
         message,
-        links: { 'park-slope': text(at(row, 'park slope link')), uws: text(at(row, 'uws link')) },
+        link: text(at(row, 'link')),
         starts: sheetDate(at(row, 'starts')),
         ends: sheetDate(at(row, 'ends')),
       })
@@ -168,14 +168,14 @@ export function pricesFor(content: Content, set: PriceSet, today: string): Price
 }
 
 /**
- * The banner today: a dated message that's running (the one that started latest), else the first everyday one.
- * The link is the studio's; null when nothing is running.
+ * The top bar today: a dated message that's running (the one that started latest), else the first everyday one;
+ * null when nothing is running (then the bar isn't there at all).
  */
-export function bannerFor(content: Content, link: BannerLink | null, today: string): { message: string; link: string } | null {
+export function bannerFor(content: Content, today: string): { message: string; link: string } | null {
   const dated = content.banner
     .filter((b) => (b.starts || b.ends) && running(b.starts, b.ends, today))
     .sort((a, b) => (b.starts ?? '').localeCompare(a.starts ?? ''))
   const pick = dated[0] ?? content.banner.find((b) => !b.starts && !b.ends)
   if (!pick) return null
-  return { message: pick.message, link: link ? pick.links[link] : '' }
+  return { message: pick.message, link: pick.link }
 }
